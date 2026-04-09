@@ -6,39 +6,45 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 
-// A more reliable way to fetch results
 app.get('/search', async (req, res) => {
     const query = req.query.q;
     if (!query) return res.status(400).json({ error: "No query provided" });
 
-    // Searching specifically within the legal domain index
-    const searchUrl = `https://www.google.com/search?q=site:saflii.org+${encodeURIComponent(query)}`;
+    // Searching SAFLII directly to avoid Google's anti-bot blockers!
+    const safliiUrl = `http://www.saflii.org/cgi-bin/sinosrch.cgi?query=${encodeURIComponent(query)}`;
 
     try {
-        const { data } = await axios.get(searchUrl, {
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36'
-            }
-        });
-
+        const { data } = await axios.get(safliiUrl);
         const $ = cheerio.load(data);
         const results = [];
 
-        // Updated selectors to match Google's current structure better
-        $('div.g').each((i, el) => {
-            const title = $(el).find('h3').text();
-            const link = $(el).find('a').attr('href');
-            const snippet = $(el).find('div[style*="-webkit-line-clamp"]').text() || $(el).find('.VwiC3b').text();
+        // Scrape SAFLII's native search results
+        $('li').each((i, el) => {
+            const titleElement = $(el).find('a').first();
+            const title = titleElement.text().trim();
+            let link = titleElement.attr('href');
 
-            if (title && link && link.includes('saflii.org')) {
-                results.push({ title, link, snippet });
+            if (title && link) {
+                // Ensure the link is a full URL
+                if (!link.startsWith('http')) {
+                    link = 'http://www.saflii.org' + link;
+                }
+                results.push({ 
+                    title: title, 
+                    link: link, 
+                    snippet: 'Click to view the full judgment document.' 
+                });
             }
         });
 
-        res.json({ results });
+        // Filter out any empty results or weird links
+        const cleanResults = results.filter(r => r.link.includes('/cases/'));
+
+        res.json({ results: cleanResults });
     } catch (error) {
-        console.error("Scraping Error:", error.message);
-        res.status(500).json({ error: "Backend failed to fetch data" });
+        console.error("Backend Error:", error.message);
+        // We catch the error so the server doesn't crash entirely
+        res.status(500).json({ error: "Failed to connect to SAFLII database." });
     }
 });
 
