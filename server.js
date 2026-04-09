@@ -6,42 +6,41 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 
-const PORT = 3000;
-
+// A more reliable way to fetch results
 app.get('/search', async (req, res) => {
-    const userQuery = req.query.q;
-    // SAFLII's internal search URL
-    const safliiUrl = `https://www.google.com/search?q=site:saflii.org+${encodeURIComponent(userQuery)}`;
+    const query = req.query.q;
+    if (!query) return res.status(400).json({ error: "No query provided" });
+
+    // Searching specifically within the legal domain index
+    const searchUrl = `https://www.google.com/search?q=site:saflii.org+${encodeURIComponent(query)}`;
 
     try {
-        // We use a "User-Agent" so the request looks like it's coming from a browser
-        const { data } = await axios.get(safliiUrl, {
+        const { data } = await axios.get(searchUrl, {
             headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36'
             }
         });
 
         const $ = cheerio.load(data);
         const results = [];
 
-        // This picks out the search results from the Google/SAFLII index
+        // Updated selectors to match Google's current structure better
         $('div.g').each((i, el) => {
             const title = $(el).find('h3').text();
             const link = $(el).find('a').attr('href');
-            const snippet = $(el).find('.VwiC3b').text();
+            const snippet = $(el).find('div[style*="-webkit-line-clamp"]').text() || $(el).find('.VwiC3b').text();
 
-            if (title && link) {
+            if (title && link && link.includes('saflii.org')) {
                 results.push({ title, link, snippet });
             }
         });
 
         res.json({ results });
     } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: 'Failed to fetch cases' });
+        console.error("Scraping Error:", error.message);
+        res.status(500).json({ error: "Backend failed to fetch data" });
     }
 });
 
-app.listen(PORT, () => {
-    console.log(`Kaulela Backend running at http://localhost:${PORT}`);
-});
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Kaulela Backend live on port ${PORT}`));
